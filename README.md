@@ -47,6 +47,6 @@ java -jar target/hm-dianping-0.0.1-SNAPSHOT.jar
 
 Redis 预扣与 RocketMQ 投递之间仍需补充失败对账。当前超时关单恢复 MySQL 库存，Redis 可售库存回补仍待接入。详情见[项目设计与面试笔记](PORTFOLIO.md)。
 
-## 来源与许可
+## 许可证
 
-项目参考黑马点评课程，使用 [Xiaoc7r/CityHub](https://github.com/Xiaoc7r/CityHub) 提供的开源基础代码。保留原 [MIT 许可证](LICENSE)。
+本项目采用 [MIT 许可证](LICENSE)。
