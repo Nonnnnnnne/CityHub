@@ -25,6 +25,9 @@ rocketmq:
   name-server: ${ROCKETMQ_NAME_SERVER:127.0.0.1:9876}
   producer:
     group: seckill-order-producer
+cityhub:
+  admin:
+    token: ${CITYHUB_ADMIN_TOKEN:}
 mybatis-plus:
   type-aliases-package: com.hmdp.entity
 
@@ -36,3 +39,4 @@ seckill:
   max-attempts: 10
   batch-size: 100
   audit-ms: 60000
+  manual-retry-seconds: 3600

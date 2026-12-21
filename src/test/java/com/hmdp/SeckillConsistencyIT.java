@@ -34,10 +34,12 @@ class SeckillConsistencyIT {
     @Configuration
     @EnableAutoConfiguration
     @MapperScan("com.hmdp.mapper")
-    @Import({SeckillRecovery.class,VoucherOrderServiceImpl.class,SeckillVoucherServiceImpl.class,RedisIdWorker.class})
+    @Import({SeckillRecovery.class,VoucherOrderServiceImpl.class,SeckillVoucherServiceImpl.class,RedisIdWorker.class,com.hmdp.service.OrderEventRecorder.class,com.hmdp.service.SeckillOrderReliabilityService.class})
     static class Config {}
     @Autowired SeckillRecovery recovery;
     @Autowired IVoucherOrderService orders;
+    @Autowired com.hmdp.service.OrderEventRecorder events;
+    @Autowired com.hmdp.service.SeckillOrderReliabilityService reliability;
     @Autowired JdbcTemplate db;
     @Autowired StringRedisTemplate redis;
     @MockBean RocketMQTemplate mq;
@@ -195,7 +197,7 @@ class SeckillConsistencyIT {
         StringRedisTemplate offline=mock(StringRedisTemplate.class, invocation->{
             throw new org.springframework.data.redis.RedisConnectionFailureException("offline");
         });
-        SeckillRecovery failedWorker=new SeckillRecovery(db,offline,transactions,mq);
+        SeckillRecovery failedWorker=new SeckillRecovery(db,offline,transactions,mq,events);
         org.springframework.test.util.ReflectionTestUtils.setField(failedWorker,"batch",100);
         org.springframework.test.util.ReflectionTestUtils.setField(failedWorker,"maxAttempts",3);
         failedWorker.recoverStock();
@@ -224,5 +226,56 @@ class SeckillConsistencyIT {
         assertEquals(4,orders.getById(o.getId()).getStatus().intValue());
         recovery.recoverStock();
         assertEquals("100",redis.opsForValue().get(stock));
+    }
+
+    @Test void centerTimelineLedgerAndRefundRepurchase() {
+        VoucherOrder o=create(31);
+        assertNotNull(orders.findOwnedOrderView(o.getId(),31L));
+        assertNull(orders.findOwnedOrderView(o.getId(),32L));
+        assertFalse(orders.cancelOwnedOrder(o.getId(),32L));
+        assertTrue(orders.payCallback(o.getId(),31L));
+        assertTrue(orders.refundPaidOrder(o.getId(),31L));
+        assertFalse(orders.refundPaidOrder(o.getId(),31L));
+        recovery.recoverStock();
+        assertEquals("RELEASED",orders.findOwnedOrderView(o.getId(),31L).getState());
+        assertFalse(orders.listOwnedOrders(31L,6,"RELEASED",1L,1L).getRecords().isEmpty());
+        assertEquals(2,count("SELECT COUNT(*) FROM tb_seckill_stock_ledger WHERE order_id=?",o.getId()));
+        assertTrue(orders.findOwnedTimeline(o.getId()).stream().anyMatch(e->"STOCK_RELEASED".equals(e.getEventType())));
+        VoucherOrder next=create(31);
+        assertTrue(orders.cancelOwnedOrder(next.getId(),31L));
+        recovery.recoverStock();
+        assertEquals("100",redis.opsForValue().get(stock));
+    }
+
+    @Test void fifthFailureAndManualRetryKeepOriginalReservation() {
+        VoucherOrder o=request(21);
+        recovery.reserve(o.getId());
+        for(int i=0;i<5;i++) reliability.recordConsumeFailure(o.getId(),new IllegalStateException("test"));
+        assertEquals("DEAD_LETTER",orders.findOwnedOrderView(o.getId(),21L).getState());
+        orders.createVoucherOrder(o);
+        assertNull(orders.getById(o.getId()));
+        org.apache.rocketmq.client.producer.SendResult sent=new org.apache.rocketmq.client.producer.SendResult();
+        sent.setSendStatus(org.apache.rocketmq.client.producer.SendStatus.SEND_OK);
+        when(mq.syncSend(anyString(),any(Object.class))).thenReturn(sent);
+        assertEquals("PUBLISHED",reliability.manualRetryDeadLetter(o.getId()));
+        orders.createVoucherOrder(o);
+        assertEquals("CREATED",orders.findOwnedOrderView(o.getId(),21L).getState());
+        assertEquals("99",redis.opsForValue().get(stock));
+    }
+
+    @Test void repeatedBrokerDeliveryUsesConfiguredDelayAndSingleLedgerEntry() {
+        VoucherOrder o=request(42);
+        recovery.reserve(o.getId());
+        com.hmdp.listener.SeckillVoucherListener listener =
+                new com.hmdp.listener.SeckillVoucherListener(orders,mq,reliability);
+        org.springframework.test.util.ReflectionTestUtils.setField(listener,"delayLevel",5);
+        org.apache.rocketmq.client.producer.SendResult sent=new org.apache.rocketmq.client.producer.SendResult();
+        sent.setSendStatus(org.apache.rocketmq.client.producer.SendStatus.SEND_OK);
+        when(mq.syncSend(eq("order-timeout-topic"),any(org.springframework.messaging.Message.class),eq(3000L),eq(5))).thenReturn(sent);
+        String message=cn.hutool.json.JSONUtil.toJsonStr(o);
+        listener.onMessage(message);
+        listener.onMessage(message);
+        assertEquals(1,count("SELECT COUNT(*) FROM tb_seckill_stock_ledger WHERE order_id=?",o.getId()));
+        assertEquals(99,count("SELECT stock FROM tb_seckill_voucher WHERE voucher_id=?",voucher));
     }
 }

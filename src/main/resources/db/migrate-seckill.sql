@@ -1,7 +1,7 @@
 -- 停写、排空旧消息并备份；查询返回行时先人工核对。
-SELECT user_id,voucher_id,COUNT(*) FROM tb_voucher_order WHERE status <> 4 GROUP BY user_id,voucher_id HAVING COUNT(*) > 1;
+SELECT user_id,voucher_id,COUNT(*) FROM tb_voucher_order WHERE status NOT IN (4,6) GROUP BY user_id,voucher_id HAVING COUNT(*) > 1;
 ALTER TABLE tb_voucher_order DROP INDEX uk_voucher_order_user_voucher,
- ADD active_flag TINYINT GENERATED ALWAYS AS (CASE WHEN status=4 THEN NULL ELSE 1 END) STORED,
+ ADD active_flag TINYINT GENERATED ALWAYS AS (CASE WHEN status IN (4,6) THEN NULL ELSE 1 END) STORED,
  ADD UNIQUE KEY uk_user_voucher_active(user_id,voucher_id,active_flag),
  ADD KEY ix_order_timeout(status,create_time);
 CREATE TABLE tb_seckill_request (
