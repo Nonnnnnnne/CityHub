@@ -27,3 +27,12 @@ rocketmq:
     group: seckill-order-producer
 mybatis-plus:
   type-aliases-package: com.hmdp.entity
+
+seckill:
+  timeout-seconds: 60
+  delay-level: 5
+  scan-ms: 2000
+  retry-seconds: 5
+  max-attempts: 10
+  batch-size: 100
+  audit-ms: 60000

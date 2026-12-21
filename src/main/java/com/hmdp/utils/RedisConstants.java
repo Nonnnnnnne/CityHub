@@ -14,7 +14,9 @@ public class RedisConstants {
     public static final String LOCK_SHOP_KEY = "lock:shop:";
     public static final Long LOCK_SHOP_TTL = 10L;
 
-    public static final String SECKILL_STOCK_KEY = "seckill:stock:";
+    public static String seckillStock(long voucher) { return "seckill:stock:{" + voucher + "}"; }
+    public static String seckillOwners(long voucher) { return "seckill:order:{" + voucher + "}"; }
+    public static String seckillCompensated(long voucher) { return "seckill:compensated:{" + voucher + "}"; }
     public static final String BLOG_LIKED_KEY = "blog:liked:";
     public static final String FEED_KEY = "feed:";
     public static final String SHOP_GEO_KEY = "shop:geo:";

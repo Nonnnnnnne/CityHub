@@ -1,8 +1,11 @@
 package com.hmdp.service.impl;
 
-import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.hmdp.dto.Result;
+import com.hmdp.service.SeckillRecovery;
+import java.util.Map;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.beans.factory.annotation.Value;
 import com.hmdp.entity.VoucherOrder;
 import com.hmdp.mapper.VoucherOrderMapper;
 import com.hmdp.service.ISeckillVoucherService;
@@ -10,67 +13,47 @@ import com.hmdp.service.IVoucherOrderService;
 import com.hmdp.utils.RedisIdWorker;
 import com.hmdp.utils.UserHolder;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.rocketmq.spring.core.RocketMQTemplate;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.Resource;
 import java.time.LocalDateTime;
-import java.util.Arrays;
 
-import static com.hmdp.utils.RedisConstants.SECKILL_STOCK_KEY;
 
 @Slf4j
 @Service
 public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, VoucherOrder> implements IVoucherOrderService {
 
-    private static final DefaultRedisScript<Long> SECKILL_SCRIPT = new DefaultRedisScript<>();
+    private static final int UNPAID = 1, PAID = 2, CANCELLED = 4;
 
-    static {
-        SECKILL_SCRIPT.setLocation(new ClassPathResource("seckill.lua"));
-        SECKILL_SCRIPT.setResultType(Long.class);
-    }
-
-    @Resource
-    private ISeckillVoucherService seckillVoucherService;
-    @Resource
-    private RocketMQTemplate rocketMQTemplate;
-    @Resource
-    private RedisIdWorker redisIdWorker;
-    @Resource
-    private StringRedisTemplate stringRedisTemplate;
+    @Resource private ISeckillVoucherService seckillVoucherService;
+    @Resource private RedisIdWorker redisIdWorker;
+    @Resource private SeckillRecovery recovery;
+    @Value("${seckill.timeout-seconds}") private int timeout;
 
     @Override
     public Result seckillVoucher(Long voucherId) {
-        Long userId = UserHolder.getUser().getId();
-        long orderId = redisIdWorker.nextId("order");
-        Long result = stringRedisTemplate.execute(SECKILL_SCRIPT,
-                Arrays.asList(SECKILL_STOCK_KEY + voucherId, "seckill:order:" + voucherId),
-                userId.toString());
-
-        if (result == null || result == -1L) {
-            return Result.fail("秒杀活动未初始化");
-        }
-        if (result == 1L) {
-            return Result.fail("库存不足");
-        }
-        if (result == 2L) {
-            return Result.fail("不能重复下单");
-        }
-
-        VoucherOrder order = new VoucherOrder()
-                .setId(orderId).setUserId(userId).setVoucherId(voucherId);
+        if (UserHolder.getUser() == null) return Result.fail("请先登录");
+        long id = redisIdWorker.nextId("order");
+        VoucherOrder order = new VoucherOrder().setId(id).setUserId(UserHolder.getUser().getId()).setVoucherId(voucherId);
+        recovery.record(order);
+        int result;
         try {
-            rocketMQTemplate.convertAndSend("seckill-order-topic", JSONUtil.toJsonStr(order));
-        } catch (RuntimeException e) {
-            log.error("发送秒杀订单消息失败，需核对 Redis 预扣和 MQ 投递状态，orderId={}", orderId, e);
-            return Result.fail("订单受理结果未知，请稍后确认");
+            result = recovery.reserve(id);
+            if (result == SeckillRecovery.RESERVED) recovery.dispatch(id);
+        } catch (RuntimeException uncertain) {
+            // 受理意图已提交，连接中断时返回原订单号供查询，扫描器会接手。
+            log.warn("等待恢复 orderId={} userId={} voucherId={}", id,order.getUserId(),voucherId,uncertain);
+            return Result.ok(Long.toString(id));
         }
-        // 使用字符串传递 64 位订单号，避免浏览器解析时丢失精度。
-        return Result.ok(Long.toString(orderId));
+        switch (result) {
+            case SeckillRecovery.RESERVED:
+                return Result.ok(Long.toString(id));
+            case SeckillRecovery.EMPTY: return Result.fail("库存不足");
+            case SeckillRecovery.DUPLICATE: return Result.fail("不能重复下单");
+            case SeckillRecovery.INACTIVE: return Result.fail("活动尚未开始或已结束");
+            default: return Result.fail("活动库存未就绪");
+        }
     }
 
     @Override
@@ -84,18 +67,33 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     @Override
     @Transactional
     public void createVoucherOrder(VoucherOrder order) {
+        Map<String,Object> request = recovery.lock(order.getId());
+        if (!request.get("user_id").toString().equals(order.getUserId().toString())
+                || !request.get("voucher_id").toString().equals(order.getVoucherId().toString())) {
+            throw new IllegalStateException("订单消息与预扣记录不符: " + order.getId());
+        }
+        if (!"READY".equals(request.get("state"))) return;
         VoucherOrder existing = getById(order.getId());
         if (existing != null) {
             if (!existing.getUserId().equals(order.getUserId())
                     || !existing.getVoucherId().equals(order.getVoucherId())) {
                 throw new IllegalStateException("订单号对应的用户或优惠券不一致: " + order.getId());
             }
+            recovery.finish(order.getId(),"CREATED");
             return;
         }
 
         // 主键和用户-优惠券唯一索引兜底。同一订单并发投递时，失败的一方由 MQ 重试。
-        if (!save(order)) {
-            throw new IllegalStateException("订单入库失败: " + order.getId());
+        try {
+            if (!save(new VoucherOrder().setId(order.getId()).setUserId(order.getUserId()).setVoucherId(order.getVoucherId()))) {
+                throw new IllegalStateException("订单入库失败: " + order.getId());
+            }
+        } catch (DuplicateKeyException conflict) {
+            if (lambdaQuery().eq(VoucherOrder::getUserId,order.getUserId()).eq(VoucherOrder::getVoucherId,order.getVoucherId())
+                    .ne(VoucherOrder::getStatus,CANCELLED).last("FOR UPDATE").one() == null) throw conflict;
+            recovery.finish(order.getId(),"ABORTED");
+            recovery.enqueue(order,"PREORDER");
+            return;
         }
         boolean deducted = seckillVoucherService.update()
                 .setSql("stock = stock - 1")
@@ -105,6 +103,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         if (!deducted) {
             throw new IllegalStateException("数据库库存扣减失败: " + order.getVoucherId());
         }
+        recovery.finish(order.getId(),"CREATED");
     }
 
     @Override
@@ -113,8 +112,9 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         return update()
                 .eq("id", orderId)
                 .eq("user_id", userId)
-                .eq("status", 1)
-                .set("status", 2)
+                .eq("status", UNPAID)
+                .apply("create_time > TIMESTAMPADD(SECOND,{0},NOW())",-timeout)
+                .set("status", PAID)
                 .set("pay_time", LocalDateTime.now())
                 .update();
     }
@@ -128,8 +128,9 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         }
         boolean closed = update()
                 .eq("id", orderId)
-                .eq("status", 1)
-                .set("status", 4)
+                .eq("status", UNPAID)
+                .apply("create_time <= TIMESTAMPADD(SECOND,{0},NOW())",-timeout)
+                .set("status", CANCELLED)
                 .update();
         if (!closed) {
             return false;
@@ -141,6 +142,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         if (!released) {
             throw new IllegalStateException("关单后恢复数据库库存失败: " + orderId);
         }
+        recovery.enqueue(order,"TIMEOUT");
         return true;
     }
 }
