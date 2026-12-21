@@ -4,8 +4,10 @@ import com.hmdp.agent.shop.api.OfferPriceCalculator;
 import com.hmdp.agent.shop.api.OfferPriceRequest;
 import com.hmdp.agent.shop.api.OfferPriceResult;
 import com.hmdp.agent.shop.api.ToolError;
+import org.springframework.stereotype.Component;
 
 /** Deterministic price calculation used by the agent and its tests. */
+@Component
 public class DefaultOfferPriceCalculator implements OfferPriceCalculator {
     @Override
     public OfferPriceResult calculate(OfferPriceRequest request) {

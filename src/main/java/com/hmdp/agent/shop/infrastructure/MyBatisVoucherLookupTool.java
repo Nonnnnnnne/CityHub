@@ -7,6 +7,7 @@ import com.hmdp.agent.shop.api.VoucherLookupTool;
 import com.hmdp.agent.shop.api.VoucherOffer;
 import com.hmdp.entity.Voucher;
 import com.hmdp.mapper.VoucherMapper;
+import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -14,6 +15,7 @@ import java.util.Collections;
 import java.util.List;
 
 /** Mapper-backed implementation that exposes only usable voucher data. */
+@Component
 public class MyBatisVoucherLookupTool implements VoucherLookupTool {
     private final VoucherMapper vouchers;
 

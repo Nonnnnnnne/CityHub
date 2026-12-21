@@ -8,12 +8,14 @@ import com.hmdp.agent.shop.api.ShopSummary;
 import com.hmdp.agent.shop.api.ToolError;
 import com.hmdp.entity.Shop;
 import com.hmdp.mapper.ShopMapper;
+import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
 /** Mapper-backed implementation of the public shop search contract. */
+@Component
 public class MyBatisShopSearchTool implements ShopSearchTool {
     private static final int DEFAULT_LIMIT = 3;
     private static final int MAX_LIMIT = 10;
