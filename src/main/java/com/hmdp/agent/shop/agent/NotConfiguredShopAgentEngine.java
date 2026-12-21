@@ -16,7 +16,8 @@ public class NotConfiguredShopAgentEngine implements ShopAgentEngine {
         if (conversationId == null || conversationId.trim().isEmpty()) {
             conversationId = UUID.randomUUID().toString();
         }
-        if (request == null || request.getMessage() == null || request.getMessage().trim().isEmpty()) {
+        if (request == null || request.getMessage() == null || request.getMessage().trim().isEmpty()
+                || request.getMessage().length() > 1000) {
             return new ShopAgentResponse(conversationId, "请输入找店需求。", Collections.emptyList(),
                     Collections.singletonList(new ToolTraceItem("input-validation", "rejected", "message is required")),
                     true, "INVALID_REQUEST");
