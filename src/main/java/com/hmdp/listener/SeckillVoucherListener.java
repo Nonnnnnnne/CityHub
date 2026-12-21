@@ -11,6 +11,7 @@ import org.apache.rocketmq.spring.core.RocketMQTemplate;
 import org.apache.rocketmq.client.producer.SendStatus;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Value;
 
 @Component
 @RequiredArgsConstructor
@@ -21,6 +22,8 @@ public class SeckillVoucherListener implements RocketMQListener<String> {
     private final IVoucherOrderService voucherOrderService;
     private final RocketMQTemplate rocketMQTemplate;
     private final SeckillOrderReliabilityService reliabilityService;
+
+    @Value("${seckill.delay-level}") private int delayLevel;
 
     @Override
     public void onMessage(String msg) {
@@ -33,7 +36,7 @@ public class SeckillVoucherListener implements RocketMQListener<String> {
                     "order-timeout-topic",
                     MessageBuilder.withPayload(order.getId().toString()).build(),
                     3000,
-                    5
+                    delayLevel
             ).getSendStatus();
             if (status != SendStatus.SEND_OK) {
                 throw new IllegalStateException("超时关单消息发送失败: " + order.getId() + ", " + status);

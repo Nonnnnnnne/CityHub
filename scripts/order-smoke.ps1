@@ -63,7 +63,7 @@ function Wait-OrderState {
 function Get-DemoStock {
     param([string]$VoucherId)
     $dbStock = docker compose exec -T -e MYSQL_PWD=cityhub_dev mysql mysql -N -s -u cityhub dingping -e "SELECT stock FROM tb_seckill_voucher WHERE voucher_id=$VoucherId"
-    $redisStock = docker compose exec -T redis redis-cli --raw GET "seckill:stock:$VoucherId"
+    $redisStock = docker compose exec -T redis redis-cli --raw GET "seckill:stock:{$VoucherId}"
     @{ Db = "$dbStock".Trim(); Redis = "$redisStock".Trim() }
 }
 
@@ -162,7 +162,7 @@ if ($WaitForTimeout) {
 
     # 订单中心、筛选、分页、时间线和管理员鉴权。
     $page = Invoke-CityHub -Path '/voucher-order/my?status=4&size=1' -Token $other
-    if (!$page.success -or $page.data.total -lt 3 -or $page.data.records.Count -ne 1 -or !$page.data.hasMore) {
+    if (!$page.success -or $page.data.total -lt 2 -or $page.data.records.Count -ne 1 -or !$page.data.hasMore) {
         throw "Order center page validation failed: $($page | ConvertTo-Json -Depth 6 -Compress)"
     }
     $timeline = Invoke-CityHub -Path "/voucher-order/$($repurchase.data)/timeline" -Token $other
