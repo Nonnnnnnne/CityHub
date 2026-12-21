@@ -1,12 +1,14 @@
 package com.hmdp.agent.shop.agent;
 
 import org.springframework.stereotype.Component;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 import java.util.Collections;
 import java.util.UUID;
 
 /** Explicit fallback so the chat API remains usable before the LLM adapter is delivered. */
 @Component
+@ConditionalOnProperty(name = "cityhub.shop-agent.engine", havingValue = "fallback", matchIfMissing = true)
 public class NotConfiguredShopAgentEngine implements ShopAgentEngine {
     @Override
     public ShopAgentResponse respond(ShopAgentRequest request) {
