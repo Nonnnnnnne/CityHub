@@ -1,8 +1,12 @@
 package com.hmdp.agent.shop.agent;
 
-import lombok.Value;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
-@Value
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
 public class ShopAgentRequest {
     String conversationId;
     String message;
