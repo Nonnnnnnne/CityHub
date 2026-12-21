@@ -10,11 +10,11 @@ class DefaultOfferPriceCalculatorTest {
 
     @Test
     void calculatesSavingAndEstimatedPriceDeterministically() {
-        assertEquals(18000L, calculator.calculate(new OfferPriceRequest(10000L, 2, 5000L, 3000L))
+        assertEquals(20000L, calculator.calculate(new OfferPriceRequest(10000L, 2, 5000L, 3000L))
                 .getOriginalPrice());
         assertEquals(2000L, calculator.calculate(new OfferPriceRequest(10000L, 2, 5000L, 3000L))
                 .getSaving());
-        assertEquals(16000L, calculator.calculate(new OfferPriceRequest(10000L, 2, 5000L, 3000L))
+        assertEquals(18000L, calculator.calculate(new OfferPriceRequest(10000L, 2, 5000L, 3000L))
                 .getEstimatedPrice());
     }
 

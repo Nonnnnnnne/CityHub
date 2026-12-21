@@ -1,6 +1,5 @@
 package com.hmdp.agent.shop.agent;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.stereotype.Component;
 
 import java.util.Collections;
@@ -8,7 +7,6 @@ import java.util.UUID;
 
 /** Explicit fallback so the chat API remains usable before the LLM adapter is delivered. */
 @Component
-@ConditionalOnMissingBean(ShopAgentEngine.class)
 public class NotConfiguredShopAgentEngine implements ShopAgentEngine {
     @Override
     public ShopAgentResponse respond(ShopAgentRequest request) {
