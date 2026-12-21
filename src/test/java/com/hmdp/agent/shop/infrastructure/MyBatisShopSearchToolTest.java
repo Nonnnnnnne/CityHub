@@ -30,5 +30,14 @@ class MyBatisShopSearchToolTest {
     void rejectsBlankKeywordsBeforeCallingMapper() {
         assertEquals("INVALID_REQUEST", tool.search(
                 new com.hmdp.agent.shop.api.ShopSearchRequest(" ", null, 3)).getError().getCode());
+        verify(mapper, org.mockito.Mockito.never()).selectList(any());
+    }
+
+    @Test
+    void convertsMapperFailureToStableToolError() {
+        when(mapper.selectList(any())).thenThrow(new IllegalStateException("database unavailable"));
+
+        assertEquals("SHOP_SEARCH_FAILED", tool.search(
+                new com.hmdp.agent.shop.api.ShopSearchRequest("茶", null, 3)).getError().getCode());
     }
 }

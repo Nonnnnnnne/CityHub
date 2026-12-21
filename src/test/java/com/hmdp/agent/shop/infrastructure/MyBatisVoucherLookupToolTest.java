@@ -34,4 +34,12 @@ class MyBatisVoucherLookupToolTest {
         assertEquals(200L, tool.list(new com.hmdp.agent.shop.api.VoucherLookupRequest(9L, now))
                 .getVouchers().get(0).getSaving());
     }
+
+    @Test
+    void convertsMapperFailureToStableToolError() {
+        when(mapper.queryVoucherOfShop(9L)).thenThrow(new IllegalStateException("database unavailable"));
+
+        assertEquals("VOUCHER_LOOKUP_FAILED", tool.list(
+                new com.hmdp.agent.shop.api.VoucherLookupRequest(9L, null)).getError().getCode());
+    }
 }
