@@ -266,7 +266,9 @@ CREATE TABLE `tb_voucher_order`  (
   `refund_time` timestamp NULL DEFAULT NULL COMMENT '退款时间',
   `update_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE KEY `uk_voucher_order_user_voucher` (`user_id`, `voucher_id`)
+  active_flag TINYINT GENERATED ALWAYS AS (CASE WHEN status=4 THEN NULL ELSE 1 END) STORED,
+  UNIQUE KEY uk_user_voucher_active(user_id,voucher_id,active_flag),
+  KEY ix_order_timeout(status,create_time)
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Compact;
 
 -- ----------------------------
@@ -274,3 +276,19 @@ CREATE TABLE `tb_voucher_order`  (
 -- ----------------------------
 
 SET FOREIGN_KEY_CHECKS = 1;
+
+CREATE TABLE tb_seckill_request (
+ order_id BIGINT PRIMARY KEY, user_id BIGINT UNSIGNED NOT NULL, voucher_id BIGINT UNSIGNED NOT NULL,
+ state VARCHAR(16) NOT NULL, next_attempt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ attempts INT NOT NULL DEFAULT 0, last_error VARCHAR(512),
+ KEY ix_request_scan (state,next_attempt), KEY ix_request_audit(voucher_id,state)
+) ENGINE=InnoDB;
+
+CREATE TABLE tb_stock_compensation (
+ order_id BIGINT PRIMARY KEY, voucher_id BIGINT UNSIGNED NOT NULL, user_id BIGINT UNSIGNED NOT NULL,
+ compensation_type VARCHAR(16) NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+ retry_count INT NOT NULL DEFAULT 0, next_retry_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ last_error VARCHAR(512), create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ KEY ix_comp_scan(status,next_retry_time), KEY ix_comp_audit(voucher_id,status)
+) ENGINE=InnoDB;
