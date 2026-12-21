@@ -96,6 +96,9 @@ public class ShopAgentController {
         }
         VoucherOffer best = null;
         for (VoucherOffer offer : result.getVouchers()) {
+            if (offer == null || offer.getSaving() == null || offer.getSaving() <= 0) {
+                continue;
+            }
             if (best == null || offer.getSaving() > best.getSaving()) {
                 best = offer;
             }

@@ -76,4 +76,19 @@ class ShopAgentControllerTest {
         assertNull(((ShopAgentController.Answer) ask("找茶餐厅有券吗").getData()).getShop());
         verifyNoInteractions(vouchers);
     }
+
+    @Test
+    void ignoresVouchersWithoutPositiveSavingsLikeTheBaseline() {
+        when(shops.search(any())).thenReturn(new ShopSearchResult(Collections.singletonList(
+                new ShopSummary(1L, "103茶餐厅", "地址", 100L, 45, "10:00-22:00")), null));
+        VoucherOffer noSavings = new VoucherOffer(10L, 1L, "无优惠券", "", "", 5000L, 5000L,
+                0, null, null, null, 0L);
+        when(vouchers.list(any())).thenReturn(new VoucherLookupResult(Collections.singletonList(noSavings), null));
+
+        ShopAgentController.Answer answer = (ShopAgentController.Answer)
+                ask("找茶餐厅有券吗").getData();
+
+        assertNull(answer.getVoucher());
+        assertEquals("查了评分靠前的 1 家店，暂未找到符合条件的券。", answer.getAnswer());
+    }
 }
