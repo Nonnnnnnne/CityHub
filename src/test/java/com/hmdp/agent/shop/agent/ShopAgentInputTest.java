@@ -56,6 +56,7 @@ class ShopAgentInputTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"Authorization: Bearer sample-value", "我的token是sample-value",
+            "0123456789abcdef0123456789abcdef", "请发到test@example.invalid",
             "API_KEY=sample-value", "手机号是13800000000", "我的验证码是123456"})
     void rejectsSensitiveInputWithoutCopyingItIntoTheResponse(String message) {
         assertFalse(assertRejected(new ShopAgentRequest("chat", message)).toString().contains(message));

@@ -8,6 +8,8 @@ import com.hmdp.agent.shop.agent.ShopAgentRequest;
 import com.hmdp.agent.shop.agent.ShopAgentResponse;
 import com.hmdp.interceptor.LoginInterceptor;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
@@ -48,12 +50,29 @@ class ShopAgentChatControllerTest {
                         + "\"steps\":[],\"degraded\":false,\"errorCode\":null}", true));
     }
 
-    @Test
-    void invalidJsonUsesTheChatErrorContract() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{", "{}", "{\"message\":null}", "{\"message\":42}", "{\"message\":true}",
+            "{\"message\":[]}", "{\"message\":{}}",
+            "{\"conversationId\":42,\"message\":\"tea\"}",
+            "{\"conversationId\":false,\"message\":\"tea\"}"
+    })
+    void invalidRequestsUseTheChatErrorContract(String body) throws Exception {
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new ShopAgentChatController(new NotConfiguredShopAgentEngine())).build();
-        mvc.perform(post("/agent/shop/chat").contentType(MediaType.APPLICATION_JSON).content("{"))
+        mvc.perform(post("/agent/shop/chat").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST"))
                 .andExpect(jsonPath("$.degraded").value(true));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"message\":\"tea\"}", "{\"conversationId\":null,\"message\":\"tea\"}"})
+    void omittedOrNullConversationIdStartsANewConversation(String body) throws Exception {
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ShopAgentChatController(new NotConfiguredShopAgentEngine())).build();
+        mvc.perform(post("/agent/shop/chat").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.conversationId").isNotEmpty())
+                .andExpect(jsonPath("$.errorCode").value("AGENT_NOT_CONFIGURED"));
     }
 
     @Test

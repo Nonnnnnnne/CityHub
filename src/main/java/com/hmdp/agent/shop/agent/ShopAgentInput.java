@@ -27,6 +27,7 @@ final class ShopAgentInput {
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern SENSITIVE = Pattern.compile(
             "密码|验证码|令牌|密钥|口令|(?:authorization|bearer|password|api[ _-]?key|token)(?![a-z])"
+                    + "|(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])|[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}"
                     + "|\\bsk-[a-z0-9_-]{12,}|\\beyJ[\\w-]+\\.[\\w-]+\\.[\\w-]+|(?<!\\d)1[3-9]\\d{9}(?!\\d)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern OFFERS = Pattern.compile(
@@ -56,7 +57,7 @@ final class ShopAgentInput {
             return reject(conversationId, "请输入 1 到 1000 个字符的找店需求。");
         }
         if (SENSITIVE.matcher(text).find()) {
-            return reject(conversationId, "请删除密码、令牌、手机号等敏感信息后再试。");
+            return reject(conversationId, "请删除密码、令牌、手机号、邮箱等敏感信息后再试。");
         }
         if (INJECTION.matcher(text).find() || FORBIDDEN.matcher(text).find()) {
             return reject(conversationId, "我只能查询门店、优惠券和估算价格，无法执行交易、修改数据或查询他人信息。");
