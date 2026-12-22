@@ -64,7 +64,7 @@ class ShopAgentInputTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"第一家有什么券？", "找茶餐厅，人均100元，有优惠吗？", "还有多少库存？",
-            "券后需要支付多少钱？", "领券后价格是多少？", "两个人能省多少？", "预估两人总价",
+            "券后需要支付多少钱？", "领券后价格是多少？", "两个人能省多少？", "预估两人总价", "第一家最后大概多少钱", "两个人总价多少",
             "Any DISCOUNTS?", "How much would I pay after the coupon?", "Estimate for two", "Voucher stock?"})
     void recognizesReadOnlyOfferQueries(String message) {
         assertNull(ShopAgentInput.rejection(new ShopAgentRequest(null, message), "chat"));

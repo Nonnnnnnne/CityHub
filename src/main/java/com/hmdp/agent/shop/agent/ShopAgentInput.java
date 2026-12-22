@@ -30,9 +30,13 @@ final class ShopAgentInput {
                     + "|(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])|[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}"
                     + "|\\bsk-[a-z0-9_-]{12,}|\\beyJ[\\w-]+\\.[\\w-]+\\.[\\w-]+|(?<!\\d)1[3-9]\\d{9}(?!\\d)",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern ESTIMATE = Pattern.compile(
+            "估算|预估|总价|合计|到手价|实付|(?:最后|券后|折后|优惠后|一共|总共).{0,10}(?:价|多少钱|多少元|付多少)"
+                    + "|\\b(?:estimates?|estimated|total cost|final price)\\b",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern OFFERS = Pattern.compile(
-            "券|优惠|折扣|打折|满减|促销|省钱|省多少|能省|估算|预估|到手价|实付|库存|有效期"
-                    + "|\\b(?:coupons?|vouchers?|discounts?|offers?|deals?|savings?|save|estimates?|estimated|stock|expiry)\\b",
+            "券|优惠|折扣|打折|满减|促销|省钱|省多少|能省|库存|有效期"
+                    + "|\\b(?:coupons?|vouchers?|discounts?|offers?|deals?|savings?|save|stock|expiry)\\b",
             Pattern.CASE_INSENSITIVE);
 
     private ShopAgentInput() {
@@ -66,7 +70,11 @@ final class ShopAgentInput {
     }
 
     static boolean wantsOffers(String message) {
-        return message != null && OFFERS.matcher(normalize(message)).find();
+        return wantsEstimate(message) || (message != null && OFFERS.matcher(normalize(message)).find());
+    }
+
+    static boolean wantsEstimate(String message) {
+        return message != null && ESTIMATE.matcher(normalize(message)).find();
     }
 
     private static String normalize(String text) {

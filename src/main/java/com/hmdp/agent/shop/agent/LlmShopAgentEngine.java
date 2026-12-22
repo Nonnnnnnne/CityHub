@@ -48,6 +48,7 @@ class LlmShopAgentEngine implements ShopAgentEngine {
         List<ToolTraceItem> steps = new ArrayList<>();
         try {
             List<ShopSummary> selected = run(request.getMessage(), previous, evidence, steps);
+            verifyFollowUp(request.getMessage(), previous, evidence, selected);
             String answer = ShopAgentAnswer.render(selected, evidence);
             conversations.save(owner, id, evidence.getSearch(), selected);
             steps.add(new ToolTraceItem("agent-engine", "complete", "verified"));
@@ -121,6 +122,35 @@ class LlmShopAgentEngine implements ShopAgentEngine {
             selected.add(shop);
         }
         return selected;
+    }
+
+    private void verifyFollowUp(String message, InMemoryShopAgentConversationStore.Snapshot previous,
+                                ShopAgentEvidence evidence, List<ShopSummary> selected) {
+        if (ShopAgentInput.wantsEstimate(message)) {
+            for (ShopSummary shop : selected) {
+                if (!evidence.getEstimates().containsKey(shop.getId())) throw new ShopAgentFailure(UNVERIFIED);
+            }
+        }
+        boolean cheaper = message.contains("再便宜") || message.trim().startsWith("便宜一点")
+                || message.contains("比第一家便宜") || message.contains("第一家便宜一点");
+        boolean first = message.trim().startsWith("第一家");
+        if (!cheaper && !first) return;
+        if (previous == null) throw new ShopAgentFailure("NEEDS_CLARIFICATION");
+        ShopSummary reference = previous.getShops().get(0);
+        if (cheaper) {
+            Long ceiling = reference.getAvgPrice();
+            if (ceiling == null && previous.getSearch().getMaxAvgPrice() != null) {
+                ceiling = previous.getSearch().getMaxAvgPrice().longValue();
+            }
+            if (ceiling == null) throw new ShopAgentFailure("NEEDS_CLARIFICATION");
+            Integer budget = evidence.getSearch().getMaxAvgPrice();
+            if (!previous.getSearch().getKeyword().equals(evidence.getSearch().getKeyword())
+                    || budget == null || budget >= ceiling) {
+                throw new ShopAgentFailure(UNVERIFIED);
+            }
+        } else if (!selected.get(0).getId().equals(reference.getId())) {
+            throw new ShopAgentFailure(UNVERIFIED);
+        }
     }
 
     private String json(Object value) {

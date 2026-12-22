@@ -101,6 +101,16 @@ class LlmShopAgentEngineTest {
     }
 
     @Test
+    void estimateRequiresTheCalculatorEvenIfTheModelFoundAVoucher() {
+        foundShop();
+        foundVoucher();
+        script.add(ANSWER);
+        failure("茶餐厅两个人总价多少", "UNVERIFIED_RESPONSE");
+        verify(vouchers).list(any());
+        verifyNoInteractions(calculator);
+    }
+
+    @Test
     void emptyLookupIsDifferentFromAnUnavailableTool() {
         foundShop();
         when(vouchers.list(any())).thenReturn(new VoucherLookupResult(emptyList(), null));

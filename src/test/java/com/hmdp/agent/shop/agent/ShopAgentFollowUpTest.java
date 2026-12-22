@@ -140,6 +140,21 @@ class ShopAgentFollowUpTest {
     }
 
     @Test
+    void rejectsStaleOrUnchangedSearchForCheaperFollowUp() {
+        script.add(answer("{\"shopIds\":[702]}"));
+        assertThat(ask("再便宜一点").getErrorCode()).isEqualTo("UNVERIFIED_RESPONSE");
+        script.add(search(100));
+        script.add(answer("{\"shopIds\":[701]}"));
+        assertThat(ask("再便宜一点").getErrorCode()).isEqualTo("UNVERIFIED_RESPONSE");
+    }
+
+    @Test
+    void rejectsSecondShopWhenAskedAboutFirst() {
+        script.add(answer("{\"shopIds\":[701]}"));
+        assertThat(ask("第一家叫什么？").getErrorCode()).isEqualTo("UNVERIFIED_RESPONSE");
+    }
+
+    @Test
     void emptySearchStopsImmediatelyAndClearsPreviousCandidates() {
         script.add(search(40));
 
