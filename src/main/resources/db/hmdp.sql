@@ -266,11 +266,82 @@ CREATE TABLE `tb_voucher_order`  (
   `refund_time` timestamp NULL DEFAULT NULL COMMENT '退款时间',
   `update_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE KEY `uk_voucher_order_user_voucher` (`user_id`, `voucher_id`)
+  active_flag TINYINT GENERATED ALWAYS AS (CASE WHEN status IN (4,6) THEN NULL ELSE 1 END) STORED,
+  UNIQUE KEY uk_user_voucher_active(user_id,voucher_id,active_flag),
+  KEY ix_order_timeout(status,create_time)
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Compact;
 
 -- ----------------------------
 -- Records of tb_voucher_order
 -- ----------------------------
 
+-- ----------------------------
+-- Table structure for tb_seckill_order_intake
+-- ----------------------------
+DROP TABLE IF EXISTS `tb_seckill_order_intake`;
+CREATE TABLE `tb_seckill_order_intake`  (
+  `id` bigint(20) NOT NULL COMMENT '订单号，与订单表主键一致',
+  `user_id` bigint(20) UNSIGNED NOT NULL COMMENT '用户ID',
+  `voucher_id` bigint(20) UNSIGNED NOT NULL COMMENT '优惠券ID',
+  `state` varchar(24) NOT NULL COMMENT '受理状态',
+  `retry_count` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'MQ发布失败次数',
+  `consume_failures` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT 'MQ消费失败次数',
+  `next_retry_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '下次重试时间',
+  `last_error` varchar(512) NULL DEFAULT NULL COMMENT '最近一次失败原因',
+  `redis_released` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Redis名额是否已释放',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) USING BTREE,
+  KEY `idx_intake_retry` (`state`, `next_retry_time`),
+  KEY `idx_intake_user` (`user_id`, `create_time`)
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Dynamic;
+
+-- ----------------------------
+-- Table structure for tb_seckill_stock_ledger
+-- ----------------------------
+DROP TABLE IF EXISTS `tb_seckill_stock_ledger`;
+CREATE TABLE `tb_seckill_stock_ledger`  (
+  `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `voucher_id` bigint(20) UNSIGNED NOT NULL,
+  `order_id` bigint(20) NOT NULL,
+  `change_type` varchar(32) NOT NULL,
+  `stock_delta` int(11) NOT NULL,
+  `balance_after` int(11) NOT NULL,
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE KEY `uk_stock_ledger_order_change` (`order_id`, `change_type`),
+  KEY `idx_stock_ledger_voucher` (`voucher_id`, `create_time`)
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Dynamic;
+
+-- ----------------------------
+-- Table structure for tb_voucher_order_event
+-- ----------------------------
+DROP TABLE IF EXISTS `tb_voucher_order_event`;
+CREATE TABLE `tb_voucher_order_event`  (
+  `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `order_id` bigint(20) NOT NULL,
+  `event_type` varchar(32) NOT NULL,
+  `description` varchar(255) NOT NULL,
+  `create_time` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE KEY `uk_order_event_type` (`order_id`, `event_type`),
+  KEY `idx_order_event_order` (`order_id`, `create_time`)
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Dynamic;
+
 SET FOREIGN_KEY_CHECKS = 1;
+
+CREATE TABLE tb_seckill_request (
+ order_id BIGINT PRIMARY KEY, user_id BIGINT UNSIGNED NOT NULL, voucher_id BIGINT UNSIGNED NOT NULL,
+ state VARCHAR(16) NOT NULL, next_attempt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ attempts INT NOT NULL DEFAULT 0, last_error VARCHAR(512),
+ KEY ix_request_scan (state,next_attempt), KEY ix_request_audit(voucher_id,state)
+) ENGINE=InnoDB;
+
+CREATE TABLE tb_stock_compensation (
+ order_id BIGINT PRIMARY KEY, voucher_id BIGINT UNSIGNED NOT NULL, user_id BIGINT UNSIGNED NOT NULL,
+ compensation_type VARCHAR(16) NOT NULL, status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+ retry_count INT NOT NULL DEFAULT 0, next_retry_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ last_error VARCHAR(512), create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ KEY ix_comp_scan(status,next_retry_time), KEY ix_comp_audit(voucher_id,status)
+) ENGINE=InnoDB;
