@@ -13,4 +13,13 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "cityhub.shop-agent")
 class ShopAgentProperties {
     private int maxSessions = 500;
+    private int maxToolCalls = 4;
+    private int toolTimeoutMs = 2000;
+    private final Llm llm = new Llm();
+
+    @Getter
+    @Setter
+    static class Llm {
+        private int timeoutMs = 5000;
+    }
 }
