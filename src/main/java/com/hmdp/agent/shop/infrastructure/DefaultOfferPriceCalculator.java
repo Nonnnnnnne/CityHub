@@ -20,7 +20,7 @@ public class DefaultOfferPriceCalculator implements OfferPriceCalculator {
             return failure("INVALID_REQUEST", "price fields must be non-negative and people must be positive");
         }
         try {
-            long originalPrice = Math.multiplyExact(request.getAvgPrice(), request.getPeople().longValue());
+            long originalPrice = Math.multiplyExact(Math.multiplyExact(request.getAvgPrice(), 100L), request.getPeople().longValue());
             long saving = Math.max(0L, request.getActualValue() - request.getPayValue());
             long estimatedPrice = Math.max(0L, originalPrice - saving);
             return new OfferPriceResult(originalPrice, saving, estimatedPrice, null);
