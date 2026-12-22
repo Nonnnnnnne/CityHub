@@ -1,13 +1,14 @@
 package com.hmdp.agent.shop.agent.llm;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
@@ -24,35 +25,37 @@ public class OpenAiCompatibleShopAgentLlmClient implements ShopAgentLlmClient {
     private static final String DEFAULT_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 
     private final RestTemplate restTemplate;
-    private final ObjectMapper objectMapper;
     private final String endpoint;
     private final String apiKey;
     private final String model;
 
+    @Autowired
     public OpenAiCompatibleShopAgentLlmClient(
-            ObjectMapper objectMapper,
             @Value("${cityhub.shop-agent.llm.endpoint:" + DEFAULT_ENDPOINT + "}") String endpoint,
             @Value("${cityhub.shop-agent.llm.api-key:}") String apiKey,
             @Value("${cityhub.shop-agent.llm.model:gpt-4o-mini}") String model,
             @Value("${cityhub.shop-agent.llm.timeout-ms:5000}") int timeoutMs) {
-        this(newRestTemplate(timeoutMs), objectMapper, endpoint, apiKey, model);
+        this(newRestTemplate(timeoutMs), endpoint, apiKey, model);
     }
 
-    public OpenAiCompatibleShopAgentLlmClient(RestTemplate restTemplate, ObjectMapper objectMapper,
-                                               String endpoint, String apiKey, String model) {
-        if (restTemplate == null || objectMapper == null || isBlank(endpoint) || isBlank(apiKey) || isBlank(model)) {
-            throw new IllegalArgumentException("LLM endpoint, API key, model, and HTTP dependencies are required");
-        }
+    OpenAiCompatibleShopAgentLlmClient(RestTemplate restTemplate, String endpoint, String apiKey, String model) {
         this.restTemplate = restTemplate;
-        this.objectMapper = objectMapper;
         this.endpoint = endpoint;
         this.apiKey = apiKey;
         this.model = model;
     }
 
     @Override
+    public boolean isConfigured() {
+        return !isBlank(endpoint) && !isBlank(apiKey) && !isBlank(model);
+    }
+
+    @Override
     public ShopAgentLlmTurn complete(List<ShopAgentLlmMessage> messages,
                                      List<ShopAgentLlmToolDefinition> tools) {
+        if (!isConfigured()) {
+            throw new ShopAgentLlmException("LLM is not configured");
+        }
         try {
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("model", model);
@@ -64,6 +67,9 @@ public class OpenAiCompatibleShopAgentLlmClient implements ShopAgentLlmClient {
             headers.setBearerAuth(apiKey);
             ResponseEntity<JsonNode> response = restTemplate.postForEntity(endpoint,
                     new HttpEntity<>(payload, headers), JsonNode.class);
+            if (!response.getStatusCode().is2xxSuccessful()) {
+                throw new ShopAgentLlmException("Unexpected LLM response status");
+            }
             return decodeTurn(response.getBody());
         } catch (RestClientException | IllegalArgumentException ex) {
             throw new ShopAgentLlmException("LLM request failed", ex);
@@ -80,7 +86,6 @@ public class OpenAiCompatibleShopAgentLlmClient implements ShopAgentLlmClient {
             }
             if (message.getToolCallId() != null) {
                 item.put("tool_call_id", message.getToolCallId());
-                item.put("name", message.getName());
             }
             if (message.getToolCalls() != null && !message.getToolCalls().isEmpty()) {
                 List<Map<String, Object>> calls = new ArrayList<>();
@@ -117,44 +122,50 @@ public class OpenAiCompatibleShopAgentLlmClient implements ShopAgentLlmClient {
     }
 
     private ShopAgentLlmTurn decodeTurn(JsonNode body) {
-        JsonNode message = body == null ? null : body.path("choices").path(0).path("message");
-        if (message == null || message.isMissingNode() || message.isNull()) {
+        if (body == null || !body.path("choices").isArray() || body.path("choices").size() != 1) {
+            throw new ShopAgentLlmException("Expected one LLM response");
+        }
+        JsonNode choice = body.path("choices").path(0);
+        JsonNode message = choice.path("message");
+        if (!"assistant".equals(message.path("role").textValue()) || message.hasNonNull("refusal")) {
             throw new ShopAgentLlmException("LLM returned no assistant message");
         }
-        JsonNode contentNode = message.get("content");
-        String content = contentNode == null || contentNode.isNull() ? null
-                : contentNode.isTextual() ? contentNode.asText() : null;
-        List<ShopAgentLlmToolCall> calls = new ArrayList<>();
+        JsonNode contentNode = message.path("content");
         JsonNode callsNode = message.path("tool_calls");
-        if (callsNode.isArray()) {
-            for (JsonNode call : callsNode) {
-                JsonNode function = call.path("function");
-                String id = text(call, "id");
-                String name = text(function, "name");
-                String arguments = text(function, "arguments");
-                if (isBlank(id) || isBlank(name) || arguments == null) {
-                    throw new ShopAgentLlmException("LLM returned an incomplete tool call");
-                }
-                calls.add(new ShopAgentLlmToolCall(id, name, arguments));
+        if ((message.hasNonNull("content") && !contentNode.isTextual())
+                || (message.hasNonNull("tool_calls") && !callsNode.isArray())) {
+            throw new ShopAgentLlmException("Malformed assistant message");
+        }
+        String finishReason = choice.path("finish_reason").textValue();
+        if (callsNode.size() == 0) {
+            if (!"stop".equals(finishReason) || isBlank(contentNode.textValue())) {
+                throw new ShopAgentLlmException("Incomplete assistant answer");
             }
+            return ShopAgentLlmTurn.answer(contentNode.textValue());
         }
-        if (calls.isEmpty() && isBlank(content)) {
-            throw new ShopAgentLlmException("LLM returned an empty assistant message");
+        if (!"tool_calls".equals(finishReason)) {
+            throw new ShopAgentLlmException("Incomplete assistant tool calls");
         }
-        return new ShopAgentLlmTurn(content, calls);
-    }
-
-    private String text(JsonNode node, String field) {
-        JsonNode value = node == null ? null : node.get(field);
-        return value == null || value.isNull() ? null : value.asText();
+        List<ShopAgentLlmToolCall> calls = new ArrayList<>();
+        for (JsonNode call : callsNode) {
+            JsonNode function = call.path("function");
+            String id = call.path("id").textValue();
+            String name = function.path("name").textValue();
+            String arguments = function.path("arguments").textValue();
+            if (!"function".equals(call.path("type").textValue())
+                    || isBlank(id) || isBlank(name) || isBlank(arguments)) {
+                throw new ShopAgentLlmException("Invalid assistant tool call");
+            }
+            calls.add(new ShopAgentLlmToolCall(id, name, arguments));
+        }
+        return new ShopAgentLlmTurn(contentNode.textValue(), calls);
     }
 
     private static RestTemplate newRestTemplate(int timeoutMs) {
         if (timeoutMs < 100 || timeoutMs > 60000) {
             throw new IllegalArgumentException("LLM timeout must be between 100 and 60000 milliseconds");
         }
-        org.springframework.http.client.SimpleClientHttpRequestFactory factory =
-                new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(timeoutMs);
         factory.setReadTimeout(timeoutMs);
         return new RestTemplate(factory);
